@@ -1,0 +1,17 @@
+# Local configuration and Go build output
+.env
+.env.*
+!.env.example
+/bin/
+/coverage.out
+/.local/
+
+# Local link to the shared lim-tools skills
+/.agents
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.sw?
