@@ -3,7 +3,9 @@ module github.com/limnova/lim-tools-backend
 go 1.26.10
 
 require (
+	github.com/clerk/clerk-sdk-go/v2 v2.11.1
 	github.com/gin-gonic/gin v1.12.0
+	github.com/go-jose/go-jose/v4 v4.1.6
 	github.com/goccy/go-yaml v1.19.2
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/joho/godotenv v1.5.1

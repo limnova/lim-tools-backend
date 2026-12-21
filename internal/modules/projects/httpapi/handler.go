@@ -19,6 +19,12 @@ type handler struct {
 func Register(api *gin.RouterGroup, service *projects.Service) {
 	h := handler{service}
 	read := []string{http.MethodGet, http.MethodHead}
+	api.Match(read, "/projects/:id/shares", httpx.OnlyQuery(), h.shares)
+	api.POST("/projects/:id/shares", httpx.OnlyQuery(), h.invite)
+	api.PUT("/projects/:id/shares/:shareId", httpx.OnlyQuery(), h.editShare)
+	api.DELETE("/projects/:id/shares/:shareId", httpx.OnlyQuery(), h.editShare)
+	api.POST("/shares/preview", httpx.OnlyQuery(), h.preview)
+	api.POST("/shares/accept", httpx.OnlyQuery(), h.accept)
 	api.POST("/projects", httpx.OnlyQuery(), h.create)
 	api.Match(read, "/projects", httpx.OnlyQuery("after", "limit"), h.list)
 	api.Match(read, "/projects/:id", httpx.OnlyQuery(), h.get)
@@ -109,6 +115,14 @@ func writeResult(c *gin.Context, status int, body any, err error) {
 	switch {
 	case err == nil:
 		httpx.Respond(c, status, body)
+	case errors.Is(err, projects.ErrForbidden):
+		httpx.Error(c, http.StatusForbidden, "当前账号没有此操作权限")
+	case errors.Is(err, projects.ErrInvalidShare):
+		httpx.Error(c, http.StatusUnprocessableEntity, "请填写 1 到 40 个字符的备注，并选择有效权限")
+	case errors.Is(err, projects.ErrInvitation):
+		httpx.Error(c, http.StatusGone, "邀请已失效、已领取或已被撤销")
+	case errors.Is(err, projects.ErrAlreadyShared):
+		conflict(c, "project-already-shared", "当前账号已加入该项目")
 	case errors.Is(err, projects.ErrInvalidName):
 		httpx.Error(c, http.StatusUnprocessableEntity, "项目名称去除首尾空白后须为 1 到 100 个字符，且不能包含空字符")
 	case errors.Is(err, projects.ErrInvalidPage):

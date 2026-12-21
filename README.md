@@ -6,12 +6,15 @@
 
 需要 Go 1.26.10 或更高版本，以及 PostgreSQL。以下命令均在 `backend/` 下执行。
 
+暂时没有 Clerk 应用时，从完整工作区根目录运行 `npm --prefix frontend ci` 和 `npm --prefix frontend run demo`，使用[本地隔离演示](../frontend/README.md)。Go API 始终校验会话。
+
 ### 使用独立开发库
 
 安装 PostgreSQL 服务端工具后，在 Linux、macOS 或 WSL 下运行以下命令。
 
 ```bash
 ./scripts/dev-db.sh start
+# 检查生成的 .env，补齐下表里的登录配置
 go run ./cmd/migrate up
 go run ./cmd/api
 ```
@@ -24,21 +27,31 @@ go run ./cmd/api
 
 ### 使用自行管理的 PostgreSQL
 
-先创建专用数据库和账号，参考 [.env.example](.env.example) 在 `backend/.env` 中填写连接串。再执行 `go run ./cmd/migrate up` 和 `go run ./cmd/api`。迁移账号需要有建表权限。
+先创建专用数据库和账号，参考 [.env.example](.env.example) 在 `backend/.env` 中填写连接串和登录配置。再执行 `go run ./cmd/migrate up` 和 `go run ./cmd/api`。迁移账号需要有建表权限。
+
+### 配置与权限
 
 | 环境变量 | 用途 | 默认值 |
 | --- | --- | --- |
 | `REACT_DEMO_DATABASE_URL` | PostgreSQL 连接串，包含库名 | 必填 |
 | `REACT_DEMO_ADDR` | 服务监听地址 | `127.0.0.1:8080` |
 | `REACT_DEMO_LOG_LEVEL` | API 最低日志级别，可用 `debug`、`info`、`warn`、`error` | `info` |
+| `CLERK_ISSUER` | 同一 Clerk 应用的 Frontend API URL，与会话 `iss` 一致，如 `https://your-instance.clerk.accounts.dev` | API 必填 |
+| `APP_ORIGIN` | 与会话 `azp` 一致的前端来源，如 `http://localhost:5173`。不含路径和尾部斜杠。远程环境使用 HTTPS | API 必填 |
+| `CLERK_OWNER_ID` | 唯一所有者在 Clerk 中的用户 ID，以 `user_` 开头 | API 必填 |
+| `CLERK_JWT_KEY` | 从 Clerk 获取的 JWT RSA 公钥，包含完整 PEM 头尾，换行可用字面量 `\n` | API 必填 |
 | `GIN_MODE` | Gin 运行模式，由 API 进程环境指定 | `release` |
 | `REACT_DEMO_TEST_DATABASE_URL` | 集成测试专用库，仅从进程环境读取 | 留空时跳过数据库集成测试 |
 
-进程环境变量优先于当前工作目录的 `.env`。示例未配置登录和权限校验，适合本机联调。接入真实业务前，应配置访问控制并限制接口文档的访问范围。
+进程环境变量优先于当前工作目录的 `.env`。迁移命令不需要 Clerk 配置。登录接入步骤见[前端指南](../frontend/README.md)。前端只用 Publishable Key，Go 用公钥离线验证签名和[会话声明](https://clerk.com/docs/guides/sessions/session-tokens)，无需 Secret Key。请在 Clerk 轮换签名密钥后同步更新公钥并重启 API。离线验签不会主动查询会话是否已被 Clerk 吊销，已签发的令牌可用到过期。项目授权由数据库实时校验。
+
+**一个部署对应一个个人工作区。** 所有项目（含升级前的项目）均由 `CLERK_OWNER_ID` 指定的账号管理。更换该配置会转移全部项目的管理权。不要将不同 Clerk 应用复用到同一个数据库。新登录用户默认没有项目权限。所有者生成的邀请可在 7 天内领取一次，服务端仅保存 SHA-256 摘要。领取后绑定当前用户 ID 并清除摘要，授权持续到被移除或项目被删除。
+
+后端依据 [Clerk Go 会话校验](https://clerk.com/docs/guides/sessions/verifying)验证每个 `/api/v1` 请求的 `Authorization: Bearer <session-token>`。无效会话返回 401，权限不足返回 403，不可见的项目详情与不存在的项目均返回 404。文档和健康检查允许匿名访问，生产网关建议只转发需要的业务接口。
 
 ## 接口调试
 
-可在 [Swagger UI](http://127.0.0.1:8080/docs) 中直接发起请求。页面资源从 CDN 加载。服务从嵌入的 [OpenAPI 定义](internal/app/openapi.yaml) 提供 [JSON](http://127.0.0.1:8080/openapi.json) 和 [YAML](http://127.0.0.1:8080/openapi.yaml)，并保留 `/openapi-3.0.json` 和 `/openapi-3.0.yaml`。接口变更需同步修改定义并重新构建。
+可在 [Swagger UI](http://127.0.0.1:8080/docs) 的 Authorize 中使用本地会话令牌调试。页面资源从 CDN 加载。服务从嵌入的 [OpenAPI 定义](internal/app/openapi.yaml) 提供 [JSON](http://127.0.0.1:8080/openapi.json) 和 [YAML](http://127.0.0.1:8080/openapi.yaml)，并保留 `/openapi-3.0.json` 和 `/openapi-3.0.yaml`。接口变更需同步修改定义并重新构建。
 
 项目写入请求的 JSON 正文上限为 16 KiB。格式错误返回 400，超限返回 413，不支持的媒体类型返回 415，字段或参数校验失败返回 422。成功时直接返回资源或分页对象，删除成功返回空的 204 响应。
 
@@ -46,11 +59,18 @@ go run ./cmd/api
 | --- | --- | --- |
 | GET | `/healthz` | 服务进程存活检查 |
 | GET | `/readyz` | PostgreSQL 连通性检查，异常时返回 503 |
+| GET | `/api/v1/me` | 读取当前 Clerk 用户 ID 和所有者状态 |
 | POST | `/api/v1/projects` | 创建项目，请求体为 `{"name":"研发计划"}` |
 | GET | `/api/v1/projects?limit=20` | 按 ID 升序分页，下一页传 `after=<nextAfter>` |
 | GET | `/api/v1/projects/{id}` | 读取项目和当前版本号 |
 | PUT | `/api/v1/projects/{id}` | 修改名称，请求体为 `{"name":"研发计划二期","version":1}` |
 | DELETE | `/api/v1/projects/{id}?version=2` | 删除对应版本，成功返回 204 |
+| GET | `/api/v1/projects/{id}/shares` | 所有者查看邀请和授权 |
+| POST | `/api/v1/projects/{id}/shares` | 生成单次邀请，请求体如 `{"label":"朋友","role":"viewer"}`，另可选 `editor` 允许重命名 |
+| PUT | `/api/v1/projects/{id}/shares/{shareId}` | 修改权限，请求体如 `{"role":"editor"}` |
+| DELETE | `/api/v1/projects/{id}/shares/{shareId}` | 撤销待领取邀请或移除已授权账号 |
+| POST | `/api/v1/shares/preview` | 凭 `{"token":"..."}` 预览项目名和角色，保留邀请 |
+| POST | `/api/v1/shares/accept` | 凭 `{"token":"..."}` 领取邀请，失效返回 410，已有权限返回 409 |
 
 列表的 `limit` 取值为 1 到 100。没有 `nextAfter` 时已到最后一页。写操作须使用最近读取到的版本号。发生冲突时，根据错误响应里的 `type` 决定下一步。
 
@@ -59,10 +79,10 @@ go run ./cmd/api
 
 ## 用请求 ID 排查错误
 
-服务为每次请求生成 `X-Request-ID` 响应头。错误正文使用 `application/problem+json`，其中的 `requestId` 与响应头一致。路由不存在时的 404 和方法不支持时的 405 也遵循这个格式，405 还会返回 `Allow` 响应头。可以用下面的请求查看校验错误。
+服务为每次请求生成 `X-Request-ID` 响应头。错误正文使用 `application/problem+json`，其中的 `requestId` 与响应头一致。路由不存在时的 404 和方法不支持时的 405 也遵循这个格式，405 还会返回 `Allow` 响应头。可以在已授权的 Swagger UI 中用下面的请求查看校验错误。
 
-```bash
-curl -i 'http://127.0.0.1:8080/api/v1/projects?limit=0'
+```http
+GET /api/v1/projects?limit=0
 ```
 
 ```json
@@ -94,7 +114,7 @@ go test ./...
 ./scripts/dev-db.sh test
 ```
 
-迁移 SQL 内嵌在二进制中。新增迁移后需要重新构建。API 启动时检查迁移，缺少迁移会报错。若需回退最近一次迁移，先核对数据库和 SQL 的 Down 部分，再运行 `go run ./cmd/migrate down`。首个迁移的回退操作会删除项目表和数据。
+迁移 SQL 内嵌在二进制中。新增迁移后需要重新构建。API 启动时检查迁移，缺少迁移会报错。若需回退最近一次迁移，先核对数据库和 SQL 的 Down 部分，再运行 `go run ./cmd/migrate down`。回退 `00002_project_shares.sql` 会删除所有邀请和授权，保留项目。回退首个迁移会删除项目表和数据。
 
 普通测试无需启动数据库。脚本的 `test` 命令使用专用测试库，并为每次测试创建随机 schema，结束后清理该 schema。使用自行管理的专用测试库时，设置 `REACT_DEMO_TEST_DATABASE_URL` 后运行 `go test -count=1 ./...`。支持 Go 竞态检测的环境可以加 `-race`。
 

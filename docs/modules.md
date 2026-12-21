@@ -14,11 +14,13 @@ backend/
 │   │   └── projects/
 │   │       ├── project.go       领域对象、错误、Repository 接口
 │   │       ├── service.go       业务规则和分页逻辑
+│   │       ├── shares.go        项目授权与单次邀请
 │   │       ├── httpapi/         路由、请求校验、HTTP 错误映射
 │   │       └── postgres/        SQL、约束冲突和版本检查
 │   └── platform/
 │       ├── database/            PostgreSQL 连接池
 │       ├── httpx/               输入校验、响应、访问日志、超时、异常恢复和跨站写入检查
+│       ├── identity/            Clerk 会话验证和当前访问者
 │       └── logging/             JSON 日志、上下文传递和错误分类
 ├── migrations/                  共享迁移序列和嵌入的 SQL
 ├── scripts/                     本地开发及测试库管理
@@ -27,10 +29,10 @@ backend/
 
 ## 追踪一次修改
 
-1. [应用入口](../cmd/api/main.go) 加载配置。[服务组装](../internal/app/server.go) 创建连接池并检查迁移，[路由组装](../internal/app/router.go) 将模块注册在 `/api/v1` 下。
+1. [应用入口](../cmd/api/main.go) 加载配置。[服务组装](../internal/app/server.go) 初始化验签器、创建连接池并检查迁移。[路由组装](../internal/app/router.go) 将业务模块注册在受保护的 `/api/v1` 下，[中间件](../internal/app/session.go) 将当前访问者写入请求上下文。
 2. [项目接口](../internal/modules/projects/httpapi/handler.go) 用 Gin 注册 `PUT /api/v1/projects/:id`，通过 `ShouldBindUri` 解析路径参数，用 [httpx.BindJSON](../internal/platform/httpx/input.go) 限制正文大小并校验 JSON。将 `c.Request.Context()` 传入业务层。
 3. [业务服务](../internal/modules/projects/service.go) 规范化项目名称，通过本模块的 [Repository 接口](../internal/modules/projects/project.go) 写入。
-4. [PostgreSQL 实现](../internal/modules/projects/postgres/repository.go) 在同一条更新语句中比较版本并递增版本号。名称唯一性由数据库约束保证，失败时映射为领域错误。
+4. [PostgreSQL 实现](../internal/modules/projects/postgres/repository.go) 在同一条更新语句中确认访问者为所有者或已授权编辑者，同时比较并递增版本号。名称唯一性由数据库约束保证，失败时映射为领域错误。
 5. 接口层将领域错误转为 HTTP 状态和错误详情。请求 ID 可用于关联前端报错与后端日志。
 
 ## HTTP 响应与日志
@@ -54,7 +56,7 @@ logging.FromContext(ctx).DebugContext(ctx, "projects listed", "count", len(page.
 以未来的订单为例。
 
 1. 在 `internal/modules/orders/` 定义订单、状态变化规则、业务错误和该模块需要的存储接口。纯业务测试放在同包的 `*_test.go` 中。
-2. 在 `migrations/` 新增下一个编号的 SQL，例如 `00002_create_orders.sql`。在 `orders/postgres/` 实现存储。把必须一起成功的写入放入同一个事务。
+2. 在 `migrations/` 新增下一个编号的 SQL，例如 `00003_create_orders.sql`。在 `orders/postgres/` 实现存储。把必须一起成功的写入放入同一个事务。
 3. 在 `orders/httpapi/` 编写请求、响应和错误转换，提供接收 `*gin.RouterGroup` 和业务服务的 `Register` 函数。将 Gin 上下文留在接口层，沿用 [Problem 错误响应](../internal/platform/httpx/problem.go)。
 4. 在 `internal/app/` 注入依赖，注册到 `/api/v1` 路由组，并同步更新 [OpenAPI 定义](../internal/app/openapi.yaml)。[路由测试](../internal/app/docs_test.go) 双向核对方法与路径，参数和响应通过接口测试验证。模块间通过使用方定义的小接口协作，避免直接导入对方的 PostgreSQL 实现。
 5. 在 `tests/api/` 覆盖成功、校验失败、冲突和数据库约束。用独立测试库验证从空库迁移以及升级后的行为。

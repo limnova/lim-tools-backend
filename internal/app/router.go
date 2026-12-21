@@ -11,13 +11,14 @@ import (
 	"github.com/limnova/lim-tools-backend/internal/modules/projects"
 	projectapi "github.com/limnova/lim-tools-backend/internal/modules/projects/httpapi"
 	"github.com/limnova/lim-tools-backend/internal/platform/httpx"
+	"github.com/limnova/lim-tools-backend/internal/platform/identity"
 )
 
-func NewHandler(repo projects.Repository, ping func(context.Context) error, log *slog.Logger) http.Handler {
-	return httpx.Middleware(log, newRouter(repo, ping))
+func NewHandler(repo projects.Repository, ping func(context.Context) error, log *slog.Logger, verify identity.Verify) http.Handler {
+	return httpx.Middleware(log, newRouter(repo, ping, verify))
 }
 
-func newRouter(repo projects.Repository, ping func(context.Context) error) *gin.Engine {
+func newRouter(repo projects.Repository, ping func(context.Context) error, verify identity.Verify) *gin.Engine {
 	router := gin.New()
 	router.RedirectTrailingSlash = false
 	router.HandleMethodNotAllowed = true
@@ -34,7 +35,9 @@ func newRouter(repo projects.Repository, ping func(context.Context) error) *gin.
 	})
 	registerHealth(router, ping)
 	registerDocs(router)
-	projectapi.Register(router.Group("/api/v1"), projects.NewService(repo))
+	api := router.Group("/api/v1", authenticate(verify))
+	api.Match([]string{http.MethodGet, http.MethodHead}, "/me", httpx.OnlyQuery(), currentUser)
+	projectapi.Register(api, projects.NewService(repo))
 	return router
 }
 

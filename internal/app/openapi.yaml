@@ -1,15 +1,17 @@
 openapi: 3.1.0
 info:
-  title: React Demo API
+  title: Lim Tools API
   version: 1.0.0
   description: |
     所有响应都包含 X-Request-ID。错误正文使用 application/problem+json，requestId 与响应头一致。
     路由不存在时返回 404，方法不支持时返回 405 和 Allow 响应头。
+security:
+  - ClerkSession: []
 paths:
   /api/v1/projects:
     get:
       operationId: get-api-v1-projects
-      summary: 按 ID 顺序分页查询项目
+      summary: 按 ID 顺序分页查询当前用户可见的项目
       tags: [项目]
       parameters:
         - name: after
@@ -38,11 +40,12 @@ paths:
           content: &problem
             application/problem+json:
               schema: {$ref: "#/components/schemas/ErrorModel"}
+        "401": {description: 未登录或会话无效, headers: *requestHeaders, content: *problem}
         "500": &internal {description: Internal Server Error, headers: *requestHeaders, content: *problem}
         "504": &timeout {description: Gateway Timeout, headers: *requestHeaders, content: *problem}
     post:
       operationId: post-api-v1-projects
-      summary: 创建项目
+      summary: 所有者创建项目
       tags: [项目]
       requestBody:
         required: true
@@ -50,6 +53,7 @@ paths:
           application/json:
             schema: {$ref: "#/components/schemas/CreateProjectInputBody"}
       responses:
+        "401": {description: 未登录或会话无效, headers: *requestHeaders, content: *problem}
         "201":
           description: Created
           headers: *requestHeaders
@@ -77,6 +81,7 @@ paths:
           required: true
           schema: {type: integer, format: int64, minimum: 1}
       responses:
+        "401": {description: 未登录或会话无效, headers: *requestHeaders, content: *problem}
         "200": {description: OK, headers: *requestHeaders, content: *project}
         "404": &missing {description: Not Found, headers: *requestHeaders, content: *problem}
         "422": *invalid
@@ -84,7 +89,7 @@ paths:
         "504": *timeout
     put:
       operationId: put-api-v1-projects-by-id
-      summary: 修改项目名称
+      summary: 所有者或编辑者修改项目名称
       tags: [项目]
       parameters:
         - *projectID
@@ -94,6 +99,7 @@ paths:
           application/json:
             schema: {$ref: "#/components/schemas/RenameProjectInputBody"}
       responses:
+        "401": {description: 未登录或会话无效, headers: *requestHeaders, content: *problem}
         "200": {description: OK, headers: *requestHeaders, content: *project}
         "400": *badRequest
         "403": *forbidden
@@ -107,7 +113,7 @@ paths:
         "504": *timeout
     delete:
       operationId: delete-api-v1-projects-by-id
-      summary: 删除指定版本的项目
+      summary: 所有者删除指定版本的项目
       tags: [项目]
       parameters:
         - *projectID
@@ -118,10 +124,201 @@ paths:
           explode: false
           schema: {type: integer, format: int64, minimum: 1}
       responses:
+        "401": {description: 未登录或会话无效, headers: *requestHeaders, content: *problem}
         "204": {description: No Content, headers: *requestHeaders}
         "403": *forbidden
         "404": *missing
         "409": *conflict
+        "422": *invalid
+        "500": *internal
+        "504": *timeout
+  /api/v1/me:
+    get:
+      operationId: current-user
+      summary: 查询当前登录身份
+      responses:
+        "200":
+          description: 当前用户
+          headers: *requestHeaders
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [userId, owner]
+                properties:
+                  userId: {type: string}
+                  owner: {type: boolean}
+        "401": &unauthorized {description: 未登录或会话无效, headers: *requestHeaders, content: *problem}
+        "422": *invalid
+  /api/v1/projects/{id}/shares:
+    get:
+      operationId: list-project-shares
+      summary: 所有者查看邀请和已授权的朋友
+      parameters: [*projectID]
+      responses:
+        "200":
+          description: 邀请和授权列表
+          headers: *requestHeaders
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: "#/components/schemas/Share"}}
+        "401": *unauthorized
+        "403": *forbidden
+        "404": *missing
+        "422": *invalid
+        "500": *internal
+        "504": *timeout
+    post:
+      operationId: invite-project-guest
+      summary: 所有者创建 7 天有效的单次邀请，默认只读
+      parameters: [*projectID]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [label]
+              properties:
+                label: {type: string, minLength: 1, maxLength: 40}
+                role: {type: string, enum: [viewer, editor], default: viewer}
+      responses:
+        "201":
+          description: 邀请令牌只返回一次
+          headers: *requestHeaders
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [share, token]
+                properties:
+                  share: {$ref: "#/components/schemas/Share"}
+                  token: {type: string}
+        "400": *badRequest
+        "401": *unauthorized
+        "403": *forbidden
+        "404": *missing
+        "408": *readTimeout
+        "413": *tooLarge
+        "415": *unsupported
+        "422": *invalid
+        "500": *internal
+        "504": *timeout
+  /api/v1/projects/{id}/shares/{shareId}:
+    put:
+      operationId: change-share-role
+      summary: 所有者修改指定邀请或成员的权限
+      parameters:
+        - *projectID
+        - &shareID
+          name: shareId
+          in: path
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [role]
+              properties:
+                role: {type: string, enum: [viewer, editor]}
+      responses:
+        "200":
+          description: 更新后的授权
+          headers: *requestHeaders
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Share"}
+        "400": *badRequest
+        "401": *unauthorized
+        "403": *forbidden
+        "404": *missing
+        "408": *readTimeout
+        "413": *tooLarge
+        "415": *unsupported
+        "422": *invalid
+        "500": *internal
+        "504": *timeout
+    delete:
+      operationId: revoke-project-share
+      summary: 所有者撤销邀请或移除成员
+      parameters: [*projectID, *shareID]
+      responses:
+        "204": {description: 已撤销, headers: *requestHeaders}
+        "401": *unauthorized
+        "403": *forbidden
+        "404": *missing
+        "422": *invalid
+        "500": *internal
+        "504": *timeout
+  /api/v1/shares/preview:
+    post:
+      operationId: preview-project-invitation
+      summary: 登录后预览项目名称和权限，不消耗邀请
+      requestBody: &invitationInput
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token]
+              properties:
+                token: {type: string, minLength: 1, maxLength: 128}
+      responses:
+        "200":
+          description: 邀请预览
+          headers: *requestHeaders
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [name, role]
+                properties:
+                  name: {type: string}
+                  role: {type: string, enum: [viewer, editor]}
+        "400": *badRequest
+        "401": *unauthorized
+        "403": *forbidden
+        "408": *readTimeout
+        "410": &unavailable {description: 邀请过期、已领取或已撤销, headers: *requestHeaders, content: *problem}
+        "413": *tooLarge
+        "415": *unsupported
+        "422": *invalid
+        "500": *internal
+        "504": *timeout
+  /api/v1/shares/accept:
+    post:
+      operationId: accept-project-invitation
+      summary: 登录后领取单次邀请
+      requestBody: *invitationInput
+      responses:
+        "200":
+          description: 已授权项目
+          headers: *requestHeaders
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [projectId]
+                properties:
+                  projectId: {type: integer, format: int64}
+        "400": *badRequest
+        "401": *unauthorized
+        "403": *forbidden
+        "408": *readTimeout
+        "409": *conflict
+        "410": *unavailable
+        "413": *tooLarge
+        "415": *unsupported
         "422": *invalid
         "500": *internal
         "504": *timeout
@@ -130,6 +327,7 @@ paths:
       operationId: get-healthz
       summary: 检查服务是否存活
       tags: [服务状态]
+      security: []
       responses:
         "200": &health
           description: OK
@@ -143,13 +341,27 @@ paths:
       operationId: get-readyz
       summary: 检查数据库连接是否就绪
       tags: [服务状态]
+      security: []
       responses:
         "200": *health
         "422": *invalid
         "500": *internal
         "503": {description: Service Unavailable, headers: *requestHeaders, content: *problem}
 components:
+  securitySchemes:
+    ClerkSession: {type: http, scheme: bearer, bearerFormat: JWT}
   schemas:
+    Share:
+      type: object
+      required: [id, projectId, label, role, expiresAt]
+      properties:
+        id: {type: integer, format: int64}
+        projectId: {type: integer, format: int64}
+        label: {type: string}
+        role: {type: string, enum: [viewer, editor]}
+        expiresAt: {type: string, format: date-time, description: 只限制领取时间}
+        userId: {type: string}
+        acceptedAt: {type: string, format: date-time}
     CreateProjectInputBody:
       type: object
       additionalProperties: false
@@ -166,8 +378,9 @@ components:
     Project:
       type: object
       additionalProperties: false
-      required: [id, name, version, createdAt, updatedAt]
+      required: [id, name, version, createdAt, updatedAt, access]
       properties:
+        access: {type: string, enum: [owner, viewer, editor]}
         id: {type: integer, format: int64}
         name: {type: string}
         version: {type: integer, format: int64}

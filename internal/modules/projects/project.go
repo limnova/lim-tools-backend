@@ -16,6 +16,7 @@ var (
 )
 
 type Project struct {
+	Access    string    `json:"access"`
 	ID        int64     `json:"id"`
 	Name      string    `json:"name"`
 	Version   int64     `json:"version"`
@@ -29,8 +30,11 @@ type Page struct {
 }
 
 // Repository implementations must enforce unique names and check versions
-// atomically with writes. List returns rows in ascending ID order, excluding after.
+// atomically with writes. List and Get must filter by the context's actor before
+// pagination. Rename must verify the actor's edit access in the write itself.
+// List returns rows in ascending ID order, excluding after.
 type Repository interface {
+	ShareRepository
 	Create(ctx context.Context, name string) (Project, error)
 	Get(ctx context.Context, id int64) (Project, error)
 	List(ctx context.Context, after int64, limit int) ([]Project, error)

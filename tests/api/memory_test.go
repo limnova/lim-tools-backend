@@ -11,6 +11,7 @@ import (
 )
 
 type memoryRepo struct {
+	projects.ShareRepository
 	mu     sync.RWMutex
 	lastID int64
 	rows   []projects.Project // sorted by ID
@@ -38,7 +39,7 @@ func (r *memoryRepo) Create(ctx context.Context, name string) (projects.Project,
 	}
 	r.lastID++
 	now := time.Now().UTC()
-	p := projects.Project{ID: r.lastID, Name: name, Version: 1, CreatedAt: now, UpdatedAt: now}
+	p := projects.Project{Access: "owner", ID: r.lastID, Name: name, Version: 1, CreatedAt: now, UpdatedAt: now}
 	r.rows = append(r.rows, p)
 	r.names[name] = p.ID
 	return p, nil

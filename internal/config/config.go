@@ -15,6 +15,10 @@ type Config struct {
 	Addr        string
 	DatabaseURL string
 	LogLevel    slog.Level
+	ClerkIssuer string
+	AppOrigin   string
+	OwnerID     string
+	ClerkJWTKey string
 }
 
 func Load() (Config, error) {
@@ -35,6 +39,10 @@ func Load() (Config, error) {
 
 func parse(get func(string, string) string) (Config, error) {
 	cfg := Config{
+		ClerkIssuer: strings.TrimSpace(get("CLERK_ISSUER", "")),
+		AppOrigin:   strings.TrimSpace(get("APP_ORIGIN", "")),
+		OwnerID:     strings.TrimSpace(get("CLERK_OWNER_ID", "")),
+		ClerkJWTKey: strings.TrimSpace(get("CLERK_JWT_KEY", "")),
 		Addr:        get("REACT_DEMO_ADDR", "127.0.0.1:8080"),
 		DatabaseURL: strings.TrimSpace(get("REACT_DEMO_DATABASE_URL", "")),
 	}

@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"net/url"
 	"os"
 	"strings"
@@ -11,8 +12,10 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/limnova/lim-tools-backend/internal/modules/projects"
 	"github.com/limnova/lim-tools-backend/internal/modules/projects/postgres"
 	"github.com/limnova/lim-tools-backend/internal/platform/database"
+	"github.com/limnova/lim-tools-backend/internal/platform/identity"
 	"github.com/limnova/lim-tools-backend/migrations"
 )
 
@@ -75,10 +78,43 @@ func TestPostgres(t *testing.T) {
 		t.Fatalf("reapplying migrations: %v, %v", results, err)
 	}
 	testProjects(t, postgres.New(db))
+	testShares(t, db)
 	if _, err := provider.Down(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if err := migrations.Check(ctx, db); err == nil {
 		t.Fatal("missing migration was not detected")
+	}
+
+	// A database upgraded from the original personal tool can already contain projects.
+	if _, err := provider.DownTo(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	var id int64
+	if err := db.QueryRowContext(ctx, "INSERT INTO projects (name, version) VALUES ('legacy', 3) RETURNING id").Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	repo := postgres.New(db)
+	owner := identity.WithActor(ctx, identity.Actor{UserID: "user_owner", Owner: true})
+	guest := identity.WithActor(ctx, identity.Actor{UserID: "user_friend"})
+	project, err := repo.Get(owner, id)
+	if err != nil || project.Access != "owner" || project.Version != 3 || project.Name != "legacy" {
+		t.Fatalf("upgrade changed an existing project: %+v %v", project, err)
+	}
+	if _, err := repo.Get(guest, id); !errors.Is(err, projects.ErrNotFound) {
+		t.Fatalf("previously private project is accessible: %v", err)
+	}
+	if _, err := repo.Rename(owner, id, 3, "legacy updated"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.DownTo(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	var version int64
+	if err := db.QueryRowContext(ctx, "SELECT version FROM projects WHERE id=$1", id).Scan(&version); err != nil || version != 4 {
+		t.Fatalf("rollback lost the project: version %d, error %v", version, err)
 	}
 }

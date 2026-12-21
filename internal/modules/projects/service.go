@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/limnova/lim-tools-backend/internal/platform/identity"
 )
 
 type Service struct {
@@ -23,6 +25,9 @@ func normalizeName(name string) (string, error) {
 }
 
 func (s *Service) Create(ctx context.Context, name string) (Project, error) {
+	if !identity.From(ctx).Owner {
+		return Project{}, ErrForbidden
+	}
 	name, err := normalizeName(name)
 	if err != nil {
 		return Project{}, err
@@ -60,5 +65,8 @@ func (s *Service) Rename(ctx context.Context, id, version int64, name string) (P
 }
 
 func (s *Service) Delete(ctx context.Context, id, version int64) error {
+	if !identity.From(ctx).Owner {
+		return ErrForbidden
+	}
 	return s.repo.Delete(ctx, id, version)
 }

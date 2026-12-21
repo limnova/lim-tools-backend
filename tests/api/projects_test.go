@@ -12,7 +12,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/limnova/lim-tools-backend/internal/app"
 	"github.com/limnova/lim-tools-backend/internal/modules/projects"
 )
 
@@ -54,7 +53,7 @@ func TestProjects(t *testing.T) {
 
 // Run the same HTTP contract against the test double and a migrated PostgreSQL schema.
 func testProjects(t *testing.T, repo projects.Repository) {
-	h := app.NewHandler(repo, func(context.Context) error { return nil }, slog.New(slog.DiscardHandler))
+	h := ownerHandler(repo, func(context.Context) error { return nil }, slog.New(slog.DiscardHandler))
 	do := func(method, path, body string) *httptest.ResponseRecorder { return request(h, method, path, body) }
 	empty := decode[projects.Page](t, do("GET", collection, ""), 200)
 	if empty.Items == nil || len(empty.Items) > 0 || empty.NextAfter != 0 {
@@ -110,7 +109,7 @@ func testProjects(t *testing.T, repo projects.Repository) {
 }
 
 func TestValidation(t *testing.T) {
-	h := app.NewHandler(newMemoryRepo(), nil, slog.New(slog.DiscardHandler))
+	h := ownerHandler(newMemoryRepo(), nil, slog.New(slog.DiscardHandler))
 	for _, tc := range []struct {
 		method, suffix, body string
 		status               int
@@ -159,7 +158,7 @@ func TestValidation(t *testing.T) {
 
 func TestProjectHTTPContract(t *testing.T) {
 	var logs strings.Builder
-	h := app.NewHandler(newMemoryRepo(), nil, slog.New(slog.NewJSONHandler(&logs, nil)))
+	h := ownerHandler(newMemoryRepo(), nil, slog.New(slog.NewJSONHandler(&logs, nil)))
 	for _, tc := range []struct {
 		contentType string
 		status      int
@@ -185,7 +184,7 @@ func TestProjectHTTPContract(t *testing.T) {
 }
 
 func TestProbesAndDocs(t *testing.T) {
-	h := app.NewHandler(newMemoryRepo(), func(context.Context) error {
+	h := ownerHandler(newMemoryRepo(), func(context.Context) error {
 		return errors.New("secret connection detail")
 	}, slog.New(slog.DiscardHandler))
 	expect(t, request(h, "GET", "/healthz", ""), 200)

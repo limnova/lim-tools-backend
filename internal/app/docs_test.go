@@ -13,7 +13,7 @@ import (
 )
 
 func TestOpenAPIRoutes(t *testing.T) {
-	router := newRouter(nil, nil)
+	router := newRouter(nil, nil, nil)
 	param := regexp.MustCompile(`[:*]([^/]+)`)
 	for prefix, version := range map[string]string{"/openapi": "3.1.0", "/openapi-3.0": "3.0.3"} {
 		t.Run(version, func(t *testing.T) {

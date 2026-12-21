@@ -15,7 +15,6 @@ import (
 	"testing"
 	"testing/iotest"
 
-	"github.com/limnova/lim-tools-backend/internal/app"
 	"github.com/limnova/lim-tools-backend/internal/modules/projects"
 	"github.com/limnova/lim-tools-backend/internal/platform/httpx"
 	"github.com/limnova/lim-tools-backend/internal/platform/logging"
@@ -87,7 +86,7 @@ func TestHTTPResponsesAndAccessLogs(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var logs bytes.Buffer
-			h := app.NewHandler(failingRepo{newMemoryRepo(), tc.err}, func(context.Context) error {
+			h := ownerHandler(failingRepo{newMemoryRepo(), tc.err}, func(context.Context) error {
 				return tc.err
 			}, logging.New(&logs, slog.LevelInfo))
 			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
@@ -136,7 +135,7 @@ func TestBodyReadFailure(t *testing.T) {
 		{errors.New("private-error"), 500},
 	} {
 		var logs bytes.Buffer
-		h := app.NewHandler(newMemoryRepo(), nil, logging.New(&logs, slog.LevelInfo))
+		h := ownerHandler(newMemoryRepo(), nil, logging.New(&logs, slog.LevelInfo))
 		req := httptest.NewRequest("POST", collection, iotest.ErrReader(tc.err))
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)

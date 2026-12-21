@@ -11,10 +11,15 @@ import (
 	"github.com/limnova/lim-tools-backend/internal/config"
 	"github.com/limnova/lim-tools-backend/internal/modules/projects/postgres"
 	"github.com/limnova/lim-tools-backend/internal/platform/database"
+	"github.com/limnova/lim-tools-backend/internal/platform/identity"
 	"github.com/limnova/lim-tools-backend/migrations"
 )
 
 func Run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
+	verify, err := identity.NewClerk(cfg.ClerkIssuer, cfg.AppOrigin, cfg.OwnerID, cfg.ClerkJWTKey)
+	if err != nil {
+		return err
+	}
 	startup, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	db, err := database.Open(startup, cfg.DatabaseURL)
@@ -28,7 +33,7 @@ func Run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	cancel()
 
 	srv := &http.Server{
-		Handler:           NewHandler(postgres.New(db), db.PingContext, log),
+		Handler:           NewHandler(postgres.New(db), db.PingContext, log, verify),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      15 * time.Second,
