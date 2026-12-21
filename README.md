@@ -6,8 +6,6 @@
 
 需要 Go 1.26.10 或更高版本，以及 PostgreSQL。以下命令均在 `backend/` 下执行。
 
-暂时没有 Clerk 应用时，从完整工作区根目录运行 `npm --prefix frontend ci` 和 `npm --prefix frontend run demo`，使用[本地隔离演示](../frontend/README.md)。Go API 始终校验会话。
-
 ### 使用独立开发库
 
 安装 PostgreSQL 服务端工具后，在 Linux、macOS 或 WSL 下运行以下命令。
