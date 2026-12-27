@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/clerk/clerk-sdk-go/v2"
 	"github.com/clerk/clerk-sdk-go/v2/jwt"
@@ -62,12 +63,18 @@ func NewClerk(issuer, origin, owner, publicKey string) (Verify, error) {
 		var status sessionStatus
 		claims, err := jwt.Verify(ctx, &jwt.VerifyParams{
 			Token: token, JWK: key,
+			Leeway:                  2 * time.Second,
 			AuthorizedPartyHandler:  func(party string) bool { return party == origin },
 			CustomClaimsConstructor: func(context.Context) any { return &status },
 		})
 		if err != nil || claims.Issuer != issuer || claims.SessionID == "" ||
 			claims.Expiry == nil || claims.IssuedAt == nil || !userID.MatchString(claims.Subject) ||
 			(status.Status != "" && status.Status != "active") || len(claims.Actor) != 0 {
+			return Actor{}, invalidSession
+		}
+		// Allow a small clock difference for iat only. Keep exp and nbf strict.
+		now := time.Now().Unix()
+		if *claims.Expiry <= now || (claims.NotBefore != nil && *claims.NotBefore > now) {
 			return Actor{}, invalidSession
 		}
 		return Actor{UserID: claims.Subject, Owner: claims.Subject == owner}, nil
