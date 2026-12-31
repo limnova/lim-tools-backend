@@ -29,7 +29,11 @@ func run(args []string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	db, err := database.Open(ctx, cfg.DatabaseURL)
+	db, err := database.OpenWithOptions(ctx, cfg.DatabaseURL, database.PoolOptions{
+		MaxOpenConns:     2,
+		MaxIdleConns:     1,
+		StatementTimeout: "2min",
+	})
 	if err != nil {
 		return err
 	}
