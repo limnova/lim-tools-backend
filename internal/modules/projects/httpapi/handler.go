@@ -1,13 +1,13 @@
 package httpapi
 
 import (
-	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/limnova/lim-tools-backend/internal/modules/projects"
 	"github.com/limnova/lim-tools-backend/internal/platform/httpx"
+	"github.com/limnova/lim-tools-backend/internal/platform/identity"
 )
 
 const maxBodyBytes = 16 << 10
@@ -17,23 +17,40 @@ type handler struct {
 }
 
 func Register(api *gin.RouterGroup, service *projects.Service) {
-	h := handler{service}
-	read := []string{http.MethodGet, http.MethodHead}
-	api.Match(read, "/projects/:id/shares", httpx.OnlyQuery(), h.shares)
-	api.POST("/projects/:id/shares", httpx.OnlyQuery(), h.invite)
-	api.PUT("/projects/:id/shares/:shareId", httpx.OnlyQuery(), h.editShare)
-	api.DELETE("/projects/:id/shares/:shareId", httpx.OnlyQuery(), h.editShare)
-	api.POST("/shares/preview", httpx.OnlyQuery(), h.preview)
-	api.POST("/shares/accept", httpx.OnlyQuery(), h.accept)
+	h := handler{service: service}
+	readMethods := []string{http.MethodGet, http.MethodHead}
+
 	api.POST("/projects", httpx.OnlyQuery(), h.create)
-	api.Match(read, "/projects", httpx.OnlyQuery("after", "limit"), h.list)
-	api.Match(read, "/projects/:id", httpx.OnlyQuery(), h.get)
+	api.Match(readMethods, "/projects", httpx.OnlyQuery("after", "limit"), h.list)
+	api.Match(readMethods, "/projects/:id", httpx.OnlyQuery(), h.get)
 	api.PUT("/projects/:id", httpx.OnlyQuery(), h.rename)
 	api.DELETE("/projects/:id", httpx.OnlyQuery("version"), h.delete)
+
+	api.Match(readMethods, "/projects/:id/shares", httpx.OnlyQuery(), h.listShares)
+	api.POST("/projects/:id/shares", httpx.OnlyQuery(), h.invite)
+	api.PUT("/projects/:id/shares/:shareId", httpx.OnlyQuery(), h.changeShareRole)
+	api.DELETE("/projects/:id/shares/:shareId", httpx.OnlyQuery(), h.revokeShare)
+	api.POST("/shares/preview", httpx.OnlyQuery(), h.previewInvitation)
+	api.POST("/shares/accept", httpx.OnlyQuery(), h.acceptInvitation)
+}
+
+func currentActor(c *gin.Context) identity.Actor {
+	return identity.From(c.Request.Context())
+}
+
+func bindProjectID(c *gin.Context) (int64, bool) {
+	var path struct {
+		ID int64 `uri:"id" binding:"min=1"`
+	}
+	if err := c.ShouldBindUri(&path); err != nil {
+		httpx.Invalid(c, "path.id", "项目 ID 须为正整数")
+		return 0, false
+	}
+	return path.ID, true
 }
 
 type createProjectInput struct {
-	Name string `json:"name" binding:"required,max=100"`
+	Name string `json:"name"`
 }
 
 func (h handler) create(c *gin.Context) {
@@ -41,8 +58,8 @@ func (h handler) create(c *gin.Context) {
 	if !httpx.BindJSON(c, &in, maxBodyBytes) {
 		return
 	}
-	p, err := h.service.Create(c.Request.Context(), in.Name)
-	writeResult(c, http.StatusCreated, p, err)
+	project, err := h.service.Create(c.Request.Context(), currentActor(c), in.Name)
+	writeResult(c, http.StatusCreated, project, err)
 }
 
 type listProjectsInput struct {
@@ -56,47 +73,36 @@ func (h handler) list(c *gin.Context) {
 		httpx.Invalid(c, "query", "after 须为非负整数，limit 须为 1 到 100 的整数")
 		return
 	}
-	page, err := h.service.List(c.Request.Context(), in.After, in.Limit)
+	page, err := h.service.List(c.Request.Context(), currentActor(c), in.After, in.Limit)
 	writeResult(c, http.StatusOK, page, err)
 }
 
-func projectID(c *gin.Context) (int64, bool) {
-	var path struct {
-		ID int64 `uri:"id" binding:"min=1"`
-	}
-	if err := c.ShouldBindUri(&path); err != nil {
-		httpx.Invalid(c, "path.id", "项目 ID 须为正整数")
-		return 0, false
-	}
-	return path.ID, true
-}
-
 func (h handler) get(c *gin.Context) {
-	id, ok := projectID(c)
+	id, ok := bindProjectID(c)
 	if !ok {
 		return
 	}
-	p, err := h.service.Get(c.Request.Context(), id)
-	writeResult(c, http.StatusOK, p, err)
+	project, err := h.service.Get(c.Request.Context(), currentActor(c), id)
+	writeResult(c, http.StatusOK, project, err)
 }
 
 type renameProjectInput struct {
-	Name    string `json:"name" binding:"required,max=100"`
+	Name    string `json:"name"`
 	Version int64  `json:"version" binding:"min=1"`
 }
 
 func (h handler) rename(c *gin.Context) {
-	id, ok := projectID(c)
+	id, ok := bindProjectID(c)
 	var in renameProjectInput
 	if !ok || !httpx.BindJSON(c, &in, maxBodyBytes) {
 		return
 	}
-	p, err := h.service.Rename(c.Request.Context(), id, in.Version, in.Name)
-	writeResult(c, http.StatusOK, p, err)
+	project, err := h.service.Rename(c.Request.Context(), currentActor(c), id, in.Version, in.Name)
+	writeResult(c, http.StatusOK, project, err)
 }
 
 func (h handler) delete(c *gin.Context) {
-	id, ok := projectID(c)
+	id, ok := bindProjectID(c)
 	if !ok {
 		return
 	}
@@ -107,41 +113,6 @@ func (h handler) delete(c *gin.Context) {
 		httpx.Invalid(c, "query.version", "须提供上次查询得到的正整数版本号")
 		return
 	}
-	err := h.service.Delete(c.Request.Context(), id, in.Version)
+	err := h.service.Delete(c.Request.Context(), currentActor(c), id, in.Version)
 	writeResult(c, http.StatusNoContent, nil, err)
-}
-
-func writeResult(c *gin.Context, status int, body any, err error) {
-	switch {
-	case err == nil:
-		httpx.Respond(c, status, body)
-	case errors.Is(err, projects.ErrForbidden):
-		httpx.Error(c, http.StatusForbidden, "当前账号没有此操作权限")
-	case errors.Is(err, projects.ErrInvalidShare):
-		httpx.Error(c, http.StatusUnprocessableEntity, "请填写 1 到 40 个字符的备注，并选择有效权限")
-	case errors.Is(err, projects.ErrInvitation):
-		httpx.Error(c, http.StatusGone, "邀请已失效、已领取或已被撤销")
-	case errors.Is(err, projects.ErrAlreadyShared):
-		conflict(c, "project-already-shared", "当前账号已加入该项目")
-	case errors.Is(err, projects.ErrInvalidName):
-		httpx.Error(c, http.StatusUnprocessableEntity, "项目名称去除首尾空白后须为 1 到 100 个字符，且不能包含空字符")
-	case errors.Is(err, projects.ErrInvalidPage):
-		httpx.Error(c, http.StatusUnprocessableEntity, "分页参数无效")
-	case errors.Is(err, projects.ErrNotFound):
-		httpx.Error(c, http.StatusNotFound, "项目不存在")
-	case errors.Is(err, projects.ErrNameTaken):
-		conflict(c, "project-name-taken", "项目名称已被使用")
-	case errors.Is(err, projects.ErrConflict):
-		conflict(c, "project-version-conflict", "项目已被修改，请重新获取后再操作")
-	default:
-		httpx.Failure(c, err)
-	}
-}
-
-func conflict(c *gin.Context, kind, detail string) {
-	httpx.Problem{
-		Type:   "urn:react-demo:" + kind,
-		Status: http.StatusConflict,
-		Detail: detail,
-	}.Abort(c)
 }

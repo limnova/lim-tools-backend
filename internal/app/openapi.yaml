@@ -353,13 +353,14 @@ components:
   schemas:
     Share:
       type: object
-      required: [id, projectId, label, role, expiresAt]
+      required: [id, projectId, label, role, expiresAt, expired]
       properties:
         id: {type: integer, format: int64}
         projectId: {type: integer, format: int64}
         label: {type: string}
         role: {type: string, enum: [viewer, editor]}
         expiresAt: {type: string, format: date-time, description: 只限制领取时间}
+        expired: {type: boolean, description: 服务端判定当前未领取邀请是否已过期}
         userId: {type: string}
         acceptedAt: {type: string, format: date-time}
     CreateProjectInputBody:

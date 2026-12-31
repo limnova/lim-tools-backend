@@ -160,6 +160,33 @@ func testShares(t *testing.T, db *sql.DB) {
 	if err := db.QueryRowContext(t.Context(), "SELECT count(*) FROM project_shares WHERE user_id IS NOT NULL AND token_hash IS NULL").Scan(&active); err != nil || active != 1 {
 		t.Fatalf("accepted rows: %d %v", active, err)
 	}
+	// Verify server-side expired flag and UTC timestamps on share listing.
+	expiredCheck := invite()
+	if _, err := db.ExecContext(t.Context(), "UPDATE project_shares SET expires_at=now()-interval '1 minute' WHERE id=$1", expiredCheck.Share.ID); err != nil {
+		t.Fatal(err)
+	}
+	sharePage := decode[struct{ Items []projects.Share }](t, do("owner", "GET", shares, ""), 200)
+	var sawExpired, sawAccepted bool
+	for _, item := range sharePage.Items {
+		if item.ExpiresAt.Location().String() != "UTC" {
+			t.Errorf("expiresAt not UTC: %v", item.ExpiresAt)
+		}
+		if item.ID == expiredCheck.Share.ID && item.Expired {
+			sawExpired = true
+		}
+		if item.AcceptedAt != nil {
+			if item.AcceptedAt.Location().String() != "UTC" {
+				t.Errorf("acceptedAt not UTC: %v", item.AcceptedAt)
+			}
+			if item.Expired {
+				t.Errorf("accepted share marked expired: %+v", item)
+			}
+			sawAccepted = true
+		}
+	}
+	if !sawExpired || !sawAccepted {
+		t.Fatalf("expected both expired and accepted shares, got %+v", sharePage.Items)
+	}
 	expect(t, do("owner", "DELETE", shared+"?version=2", ""), 204)
 	if err := db.QueryRowContext(t.Context(), "SELECT count(*) FROM project_shares").Scan(&active); err != nil || active != 0 {
 		t.Fatalf("orphaned shares %d %v", active, err)

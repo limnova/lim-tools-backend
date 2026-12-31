@@ -63,6 +63,13 @@ func testProjects(t *testing.T, repo projects.Repository) {
 	if first.Name != "示例 A" || first.Version != 1 || first.ID < 1 || first.CreatedAt.IsZero() {
 		t.Fatalf("invalid project: %+v", first)
 	}
+	// Whitespace around a 100-rune name must be trimmed before length enforcement.
+	maxName := strings.Repeat("项", projects.MaxNameLength)
+	padded := decode[projects.Project](t, do("POST", collection, fmt.Sprintf(`{"name":"  %s  "}`, maxName)), 201)
+	if padded.Name != maxName {
+		t.Fatalf("padded max name mismatch: %q", padded.Name)
+	}
+	expect(t, do("DELETE", fmt.Sprintf("%s/%d?version=1", collection, padded.ID), ""), 204)
 	duplicate := decode[map[string]any](t, do("POST", collection, `{"name":"示例 A"}`), 409)
 	if duplicate["type"] != "urn:react-demo:project-name-taken" {
 		t.Fatalf("unexpected conflict: %v", duplicate)

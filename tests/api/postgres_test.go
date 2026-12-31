@@ -98,17 +98,23 @@ func TestPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	repo := postgres.New(db)
-	owner := identity.WithActor(ctx, identity.Actor{UserID: "user_owner", Owner: true})
-	guest := identity.WithActor(ctx, identity.Actor{UserID: "user_friend"})
-	project, err := repo.Get(owner, id)
-	if err != nil || project.Access != "owner" || project.Version != 3 || project.Name != "legacy" {
+	owner := identity.Actor{UserID: "user_owner", Owner: true}
+	guest := identity.Actor{UserID: "user_friend"}
+	project, err := repo.Get(ctx, owner, id)
+	if err != nil || project.Access != projects.AccessOwner || project.Version != 3 || project.Name != "legacy" {
 		t.Fatalf("upgrade changed an existing project: %+v %v", project, err)
 	}
-	if _, err := repo.Get(guest, id); !errors.Is(err, projects.ErrNotFound) {
+	if _, err := repo.Get(ctx, guest, id); !errors.Is(err, projects.ErrNotFound) {
 		t.Fatalf("previously private project is accessible: %v", err)
 	}
-	if _, err := repo.Rename(owner, id, 3, "legacy updated"); err != nil {
+	if _, err := repo.Rename(ctx, owner, id, 3, "legacy updated"); err != nil {
 		t.Fatal(err)
+	}
+	// Verify 00003 constraint rejects untrimmed share labels at the database level.
+	if _, err := db.ExecContext(ctx,
+		"INSERT INTO project_shares (project_id, label, role, token_hash) VALUES ($1, ' padded ', 'viewer', decode(repeat('ab', 32), 'hex'))",
+		id); err == nil {
+		t.Fatal("database accepted untrimmed share label")
 	}
 	if _, err := provider.DownTo(ctx, 1); err != nil {
 		t.Fatal(err)

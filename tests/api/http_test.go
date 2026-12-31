@@ -17,6 +17,7 @@ import (
 
 	"github.com/limnova/lim-tools-backend/internal/modules/projects"
 	"github.com/limnova/lim-tools-backend/internal/platform/httpx"
+	"github.com/limnova/lim-tools-backend/internal/platform/identity"
 	"github.com/limnova/lim-tools-backend/internal/platform/logging"
 )
 
@@ -25,7 +26,7 @@ type failingRepo struct {
 	err error
 }
 
-func (r failingRepo) Rename(context.Context, int64, int64, string) (projects.Project, error) {
+func (r failingRepo) Rename(context.Context, identity.Actor, int64, int64, string) (projects.Project, error) {
 	return projects.Project{}, r.err
 }
 
@@ -78,7 +79,7 @@ func TestHTTPResponsesAndAccessLogs(t *testing.T) {
 		{"malformed query", "GET", collection + "?limit=%zz", "", nil, 422, "WARN", collection, ""},
 		{"bad JSON", "POST", collection, "private-body", nil, 400, "WARN", collection, ""},
 		{"cross-site", "POST", collection, `{"name":"private-body"}`, nil, 403, "WARN", "", ""},
-		{"absent", "GET", collection + "/123456789", "", nil, 404, "WARN", collection + "/:id", ""},
+		{"absent", "GET", collection + "/123456789", "", nil, 404, "WARN", collection + "/:id", "urn:react-demo:project-not-found"},
 		{"wrapped conflict", "PUT", collection + "/1", rename, conflict, 409, "WARN", collection + "/:id", "urn:react-demo:project-version-conflict"},
 		{"deadline", "PUT", collection + "/1", rename, timeout, 504, "ERROR", collection + "/:id", ""},
 		{"unavailable", "GET", "/readyz", "", internal, 503, "ERROR", "/readyz", ""},

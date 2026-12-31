@@ -74,6 +74,9 @@ go run ./cmd/api
 
 - `urn:react-demo:project-name-taken` 表示同名项目已存在。
 - `urn:react-demo:project-version-conflict` 表示版本已过期。重新查询后再决定是否提交修改。
+- `urn:react-demo:project-not-found` 表示目标项目或共享记录不存在（区别于网关返回的 404）。
+- `urn:react-demo:project-already-shared` 表示当前账号已加入该项目。
+- `urn:react-demo:invitation-unavailable` 表示邀请已过期、已领取或已撤销。
 
 ## 用请求 ID 排查错误
 

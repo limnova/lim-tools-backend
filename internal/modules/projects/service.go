@@ -2,8 +2,6 @@ package projects
 
 import (
 	"context"
-	"strings"
-	"unicode/utf8"
 
 	"github.com/limnova/lim-tools-backend/internal/platform/identity"
 )
@@ -16,35 +14,27 @@ func NewService(repo Repository) *Service {
 	return &Service{repo: repo}
 }
 
-func normalizeName(name string) (string, error) {
-	name = strings.TrimSpace(name)
-	if name == "" || !utf8.ValidString(name) || utf8.RuneCountInString(name) > 100 || strings.ContainsRune(name, 0) {
-		return "", ErrInvalidName
-	}
-	return name, nil
-}
-
-func (s *Service) Create(ctx context.Context, name string) (Project, error) {
-	if !identity.From(ctx).Owner {
+func (s *Service) Create(ctx context.Context, actor identity.Actor, name string) (Project, error) {
+	if !actor.Owner {
 		return Project{}, ErrForbidden
 	}
-	name, err := normalizeName(name)
+	normalized, err := normalizeName(name)
 	if err != nil {
 		return Project{}, err
 	}
-	return s.repo.Create(ctx, name)
+	return s.repo.Create(ctx, normalized)
 }
 
-func (s *Service) Get(ctx context.Context, id int64) (Project, error) {
-	return s.repo.Get(ctx, id)
+func (s *Service) Get(ctx context.Context, actor identity.Actor, id int64) (Project, error) {
+	return s.repo.Get(ctx, actor, id)
 }
 
-func (s *Service) List(ctx context.Context, after int64, limit int) (Page, error) {
-	if after < 0 || limit < 1 || limit > 100 {
+func (s *Service) List(ctx context.Context, actor identity.Actor, after int64, limit int) (Page, error) {
+	if after < 0 || limit < 1 || limit > MaxPageLimit {
 		return Page{}, ErrInvalidPage
 	}
-	// Fetch one extra row so the client never needs a count query.
-	items, err := s.repo.List(ctx, after, limit+1)
+	// Fetch one extra row to determine whether another page exists without a COUNT query.
+	items, err := s.repo.List(ctx, actor, after, limit+1)
 	if err != nil {
 		return Page{}, err
 	}
@@ -56,16 +46,16 @@ func (s *Service) List(ctx context.Context, after int64, limit int) (Page, error
 	return page, nil
 }
 
-func (s *Service) Rename(ctx context.Context, id, version int64, name string) (Project, error) {
-	name, err := normalizeName(name)
+func (s *Service) Rename(ctx context.Context, actor identity.Actor, id, version int64, name string) (Project, error) {
+	normalized, err := normalizeName(name)
 	if err != nil {
 		return Project{}, err
 	}
-	return s.repo.Rename(ctx, id, version, name)
+	return s.repo.Rename(ctx, actor, id, version, normalized)
 }
 
-func (s *Service) Delete(ctx context.Context, id, version int64) error {
-	if !identity.From(ctx).Owner {
+func (s *Service) Delete(ctx context.Context, actor identity.Actor, id, version int64) error {
+	if !actor.Owner {
 		return ErrForbidden
 	}
 	return s.repo.Delete(ctx, id, version)

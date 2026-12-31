@@ -21,12 +21,12 @@ func OnlyQuery(allowed ...string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		query, err := url.ParseQuery(c.Request.URL.RawQuery)
 		if err != nil {
-			Invalid(c, "query", "invalid query string")
+			Invalid(c, "query", "查询参数格式无效")
 			return
 		}
 		for key := range query {
 			if !slices.Contains(allowed, key) {
-				Invalid(c, "query."+key, "unknown query parameter")
+				Invalid(c, "query."+key, "存在未支持的查询参数")
 				return
 			}
 		}
@@ -51,7 +51,7 @@ func BindJSON(c *gin.Context, dst any, limit int64) bool {
 		return false
 	}
 	if len(body) == 0 {
-		Error(c, http.StatusBadRequest, "request body is required")
+		Error(c, http.StatusBadRequest, "请求体不能为空")
 		return false
 	}
 	if header := c.GetHeader("Content-Type"); header != "" {

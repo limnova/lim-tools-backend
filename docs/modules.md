@@ -12,11 +12,12 @@ backend/
 │   ├── config/                  配置读取和校验
 │   ├── modules/
 │   │   └── projects/
-│   │       ├── project.go       领域对象、错误、Repository 接口
-│   │       ├── service.go       业务规则和分页逻辑
-│   │       ├── shares.go        项目授权与单次邀请
-│   │       ├── httpapi/         路由、请求校验、HTTP 错误映射
-│   │       └── postgres/        SQL、约束冲突和版本检查
+│   │       ├── project.go       领域类型、常量、错误、Repository 接口
+│   │       ├── validation.go    名称、备注、角色与令牌规范化校验
+│   │       ├── service.go       项目业务规则和游标分页逻辑
+│   │       ├── shares.go        项目授权与单次邀请规则
+│   │       ├── httpapi/         路由、请求解析、HTTP 错误映射
+│   │       └── postgres/        按角色优化的 SQL、约束冲突和版本检查
 │   └── platform/
 │       ├── database/            PostgreSQL 连接池
 │       ├── httpx/               输入校验、响应、访问日志、超时、异常恢复和跨站写入检查

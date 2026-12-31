@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/limnova/lim-tools-backend/internal/modules/projects"
+	"github.com/limnova/lim-tools-backend/internal/platform/identity"
 )
 
 type memoryRepo struct {
@@ -39,17 +40,27 @@ func (r *memoryRepo) Create(ctx context.Context, name string) (projects.Project,
 	}
 	r.lastID++
 	now := time.Now().UTC()
-	p := projects.Project{Access: "owner", ID: r.lastID, Name: name, Version: 1, CreatedAt: now, UpdatedAt: now}
+	p := projects.Project{
+		Access:    projects.AccessOwner,
+		ID:        r.lastID,
+		Name:      name,
+		Version:   1,
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
 	r.rows = append(r.rows, p)
 	r.names[name] = p.ID
 	return p, nil
 }
 
-func (r *memoryRepo) Get(ctx context.Context, id int64) (projects.Project, error) {
+func (r *memoryRepo) Get(ctx context.Context, actor identity.Actor, id int64) (projects.Project, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	if err := ctx.Err(); err != nil {
 		return projects.Project{}, err
+	}
+	if !actor.Owner {
+		return projects.Project{}, projects.ErrNotFound
 	}
 	i, found := r.index(id)
 	if !found {
@@ -58,11 +69,14 @@ func (r *memoryRepo) Get(ctx context.Context, id int64) (projects.Project, error
 	return r.rows[i], nil
 }
 
-func (r *memoryRepo) List(ctx context.Context, after int64, limit int) ([]projects.Project, error) {
+func (r *memoryRepo) List(ctx context.Context, actor identity.Actor, after int64, limit int) ([]projects.Project, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if !actor.Owner {
+		return []projects.Project{}, nil
 	}
 	start, found := r.index(after)
 	if found {
@@ -83,11 +97,14 @@ func (r *memoryRepo) writable(id, version int64) (int, error) {
 	return i, nil
 }
 
-func (r *memoryRepo) Rename(ctx context.Context, id, version int64, name string) (projects.Project, error) {
+func (r *memoryRepo) Rename(ctx context.Context, actor identity.Actor, id, version int64, name string) (projects.Project, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return projects.Project{}, err
+	}
+	if !actor.Owner {
+		return projects.Project{}, projects.ErrNotFound
 	}
 	i, err := r.writable(id, version)
 	if err != nil {

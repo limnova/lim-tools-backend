@@ -51,7 +51,7 @@ func Error(c *gin.Context, status int, detail string) {
 func Invalid(c *gin.Context, location, message string) {
 	Problem{
 		Status: http.StatusUnprocessableEntity,
-		Detail: "validation failed",
+		Detail: "参数校验失败",
 		Errors: []ErrorDetail{{Location: location, Message: message}},
 	}.Abort(c)
 }
